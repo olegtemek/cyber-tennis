@@ -28,6 +28,10 @@ const DASH_SPEED := 680.0
 const DASH_DURATION := 0.11
 const DASH_COOLDOWN := 0.60
 const POINT_BANNER_DURATION := 2.3
+# The server lets go of the ball at TOSS_RELEASE and strikes it at TOSS_DURATION.
+const TOSS_RELEASE := 0.14
+const TOSS_DURATION := 0.44
+const SERVE_CONTACT_HEIGHT := 62.0
 
 const DUEL_STATE_PROPERTIES := [
 	&"phase", &"score", &"server", &"point_winner", &"point_scorer", &"point_banner_left", &"rally_hits", &"best_rally",
@@ -35,6 +39,7 @@ const DUEL_STATE_PROPERTIES := [
 	&"impact_pos", &"impact_time", &"hit_time", &"hit_label", &"trail", &"slow_left", &"slow_player", &"world_time",
 	&"_start", &"_start_height", &"_bounce_velocity", &"_flight_time", &"_flight_duration",
 	&"_arc", &"_bounce_duration", &"_phase_time", &"_trail_tick",
+	&"serve_toss", &"_serve_kind", &"_serve_aim",
 ]
 const PLAYER_STATE_PROPERTIES := [
 	&"feet", &"direction", &"buffered_shot", &"shot_aim", &"buffer_left", &"recovery",
@@ -96,6 +101,8 @@ var trail: PackedVector3Array = []
 var slow_left := 0.0
 var slow_player := -1
 var world_time := 0.0
+# Seconds since the toss began, or -1 while the server is still holding the ball.
+var serve_toss := -1.0
 
 var _start := Vector2.ZERO
 var _start_height := 0.0
@@ -106,6 +113,8 @@ var _arc := 0.0
 var _bounce_duration := 0.0
 var _phase_time := 0.0
 var _trail_tick := 0
+var _serve_kind := Shot.DRIVE
+var _serve_aim := Vector2.ZERO
 var _bot_reaction := 0.0
 var _bot_risk := 0.0
 var _rng := RandomNumberGenerator.new()
@@ -200,6 +209,7 @@ func reset_match() -> void:
 func _prepare_serve() -> void:
 	phase = Phase.READY
 	_phase_time = 0.0
+	serve_toss = -1.0
 	rally_hits = 0
 	shot_hitter = -1
 	bounce_count = 0
@@ -312,11 +322,19 @@ func _press_shot_for(player_index: int, kind: Shot, direction: Vector2) -> void:
 		return
 	var player := players[player_index]
 	if phase == Phase.READY and server == player_index:
-		launch_ball(player_index, kind, direction, true)
+		_begin_serve(kind, direction)
 	elif phase == Phase.RALLY and is_receiving(player_index) and player.recovery <= 0.0:
 		player.buffered_shot = kind
 		player.buffer_left = SHOT_BUFFER
 		player.shot_aim = direction
+
+
+func _begin_serve(kind: Shot, aim: Vector2) -> void:
+	if serve_toss >= 0.0:
+		return
+	serve_toss = 0.0
+	_serve_kind = kind
+	_serve_aim = aim
 
 
 func press_dash(direction: Vector2) -> void:
@@ -457,6 +475,8 @@ func _simulate_match(delta: float, duel: bool) -> void:
 		var speed := PLAYER_SPEED if duel or i == 0 else 192.0
 		if player.recovery > 0.0:
 			speed *= 0.83
+		if i == server and phase == Phase.READY and serve_toss >= 0.0:
+			speed = 0.0
 		var dash_time := minf(player_delta, player.dash_left)
 		player.dash_left -= dash_time
 		var dash_move := player.dash_direction * DASH_SPEED * dash_time
@@ -465,8 +485,12 @@ func _simulate_match(delta: float, duel: bool) -> void:
 	_resolve_player_collisions()
 
 	if phase == Phase.READY:
+		if serve_toss >= 0.0:
+			serve_toss += delta
 		_place_held_ball()
-		if server == 1 and not duel and _phase_time >= 0.95:
+		if serve_toss >= TOSS_DURATION:
+			launch_ball(server, _serve_kind, _serve_aim, true)
+		elif server == 1 and not duel and _phase_time >= 0.95:
 			_bot_shot(true)
 		return
 
@@ -506,8 +530,10 @@ func _simulate_match(delta: float, duel: bool) -> void:
 
 
 func _place_held_ball() -> void:
-	ball = players[server].feet + Vector2(-15, -5 * side(server))
-	ball_height = 12.0
+	# The toss carries the ball from the free hand over to the raised racket.
+	var toss := clampf(inverse_lerp(TOSS_RELEASE, TOSS_DURATION, serve_toss), 0.0, 1.0)
+	ball = players[server].feet + Vector2(lerpf(-15.0, 8.0, toss), -3.0) * side(server)
+	ball_height = lerpf(12.0, SERVE_CONTACT_HEIGHT, toss)
 
 
 func contact_distance(player: int) -> float:
@@ -564,6 +590,7 @@ func launch_ball(hitter: int, kind: Shot, aim: Vector2, serving := false) -> voi
 		_arc = maxf(_arc, (25.0 - net_base_height) / net_arc_factor)
 
 	phase = Phase.RALLY
+	serve_toss = -1.0
 	shot_type = kind
 	shot_hitter = hitter
 	slow_left = 0.0
@@ -676,7 +703,10 @@ func _bot_shot(serving: bool) -> void:
 	if not serving and _rng.randf() < 0.28:
 		kind = Shot.SLICE
 		aim.y = 1.0
-	launch_ball(1, kind, aim, serving)
+	if serving:
+		_begin_serve(kind, aim)
+	else:
+		launch_ball(1, kind, aim)
 
 
 func _play(cue: StringName) -> void:

@@ -44,7 +44,7 @@ func _exit_tree() -> void:
 
 
 static func team_name(team: int) -> String:
-	return "Мятные" if team == 0 else "Коралловые"
+	return "Мятные" if team == 0 else "Синие"
 
 
 func start_host() -> void:

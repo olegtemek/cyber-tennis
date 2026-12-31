@@ -12,6 +12,7 @@ const TEXT := Color("#f4efff")
 const MUTED := Color("#a4a8c6")
 const MINT := Color("#76f4cd")
 const CORAL := Color("#ff997e")
+const BLUE := Color("#5b8def")
 
 var _detail: Label
 var _status: Label
@@ -63,7 +64,7 @@ func _ready() -> void:
 
 	for team in TEAM_BOXES.size():
 		var box: Rect2 = TEAM_BOXES[team]
-		var accent := MINT if team == 0 else CORAL
+		var accent := MINT if team == 0 else BLUE
 		var title := _label("", Rect2(box.position + Vector2(12, 9), Vector2(249, 24)), 19, accent)
 		_teams.append(title)
 		var members := _label("", Rect2(box.position + Vector2(12, 42), Vector2(249, 52)), 15, TEXT)
@@ -116,7 +117,7 @@ func _draw() -> void:
 	if network.state == Network.State.ROOM:
 		for team in TEAM_BOXES.size():
 			var box: Rect2 = TEAM_BOXES[team]
-			var accent := MINT if team == 0 else CORAL
+			var accent := MINT if team == 0 else BLUE
 			draw_rect(box, INK)
 			draw_rect(box, accent.darkened(0.55), false)
 
